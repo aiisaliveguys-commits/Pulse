@@ -26,6 +26,25 @@ label{display:flex;align-items:center;justify-content:space-between;padding:10px
 #notice{position:fixed;top:14%;left:50%;transform:translateX(-50%);text-align:center;background:var(--glass);padding:12px 20px;border-radius:20px;width:max-content;max-width:90vw}
 @media(max-width:760px){footer:has(.panel:not([hidden])) #styles{visibility:hidden}#meter{display:none}footer{justify-content:center;bottom:max(4%,env(safe-area-inset-bottom))}#styles{margin-bottom:70px}#status{top:12%;max-width:85%}b{font-size:23px}#dock{gap:2px}}
 @media(max-height:480px){header{top:1%}footer{bottom:2%}#status{top:5%}.panel{max-height:65vh;overflow:auto}}
+
+#deck{position:absolute;right:0;bottom:48px;width:204px;text-align:center}
+#song{font-size:15px;font-weight:600;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin:5px 0}
+#transport{justify-content:center;gap:10px;margin-top:9px}
+#transport button:disabled{opacity:.32;cursor:default}
+#toggle{background:var(--ink);color:var(--bg)}
+#before svg,#after svg{fill:currentColor;stroke-width:1.4}
+#after svg{transform:rotate(180deg)}
+#openQueue{margin:auto;color:var(--muted);font-size:13px;gap:7px}
+#openQueue svg{width:16px}
+#meter{width:204px;justify-content:center}
+#dock{z-index:2}
+@media(max-width:850px){
+ #deck{bottom:122px;width:min(360px,94vw);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:4px 8px 4px 14px;border-radius:22px;background:var(--glass);backdrop-filter:blur(14px);text-align:left}
+ #details{flex:1;min-width:0}#transport{gap:0;margin:0}#song{font-size:13px;margin:2px 0}
+ #deck:not(.active),#meter,footer:has(.panel:not([hidden])) #deck{display:none}
+ footer{justify-content:center}#styles{margin-bottom:70px}
+}
+@media(max-height:520px) and (max-width:850px){#deck{bottom:65px}footer:has(#deck.active) #styles{visibility:hidden}}
 </style>
 <canvas aria-label="Reactive particle sculpture. Drag to rotate."></canvas>
 <header><b><svg viewBox="0 0 32 32"><path d="M2 14v4M8 9v14M14 3v26M20 7v18M26 12v8"/></svg>Pulse</b>
@@ -45,14 +64,21 @@ label{display:flex;align-items:center;justify-content:space-between;padding:10px
 <label>Rotation<input type="range" id="speed" min="0" max="200" value="75"></label>
 <button id="reset">Reset adjustments</button></section>
 </div>
+<section id="deck" aria-label="Now playing">
+ <div id="details" aria-live="polite"><small id="position">Now playing</small><div id="song"></div></div>
+ <button id="openQueue" title="Select songs"></button>
+ <div class="row" id="transport" hidden>
+  <button id="before" title="Previous song"></button><button id="toggle" title="Play"></button><button id="after" title="Next song"></button>
+ </div>
+</section>
 <div class="row" id="meter"><small>Low</small> <div id="bars"></div><small>High</small></div>
 </footer>
-<input type="file" accept="audio/*" hidden id="pick"><div id="notice" role="alert" hidden></div>
+<input type="file" multiple accept="audio/*" hidden id="pick"><div id="notice" role="alert" hidden></div>
 <script>
 const $=s=>document.querySelector(s),on=(s,f)=>$('#'+s).onclick=f
 const icons={theme:'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z',full:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',prev:'M14 6l-6 6 6 6',next:'M10 6l6 6-6 6',source:'M3 11v2m4-6v10m5-14v18m5-13v8m4-6v4',pause:'M9 5v14m6-14v14',play:'M7 4l12 8-12 8Z',tune:'M3 8h4m4 0h10M3 16h10m4 0h4M7 6h4v4H7zM13 14h4v4h-4z',share:'M3 4h18v13H3zM8 21h8m-4-4v4',file:'M10 17V5l10-2v12M10 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0M20 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',mic:'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0m-7 7v4',stop:'M5 5h14v14H5z'}
 function icon(id,name=id,label=''){$('#'+id).innerHTML='<svg viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>'+label}
-for(let id in icons)if($('#'+id))icon(id,id,({source:'Select audio',share:'Earbuds · Tab or system audio',mic:'Microphone',file:'Open audio file',stop:'Disconnect'})[id])
+for(let id in icons)if($('#'+id))icon(id,id,({source:'Select audio',share:'Earbuds · Tab or system audio',mic:'Microphone',file:'Open songs',stop:'Disconnect'})[id])
 let dark=false,paused=false,mode=0,rot=0,tilt=.32
 on('theme',()=>{dark=document.body.classList.toggle('dark');icons.sun='M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1';icon('theme',dark?'sun':'theme')})
 on('full',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>tell('Fullscreen unavailable')))
@@ -73,17 +99,18 @@ function init(){
  ctx.resume()
 }
 function disconnect(){
+ queue=[];cursor=0
  if(stream)stream.getTracks().forEach(t=>t.stop())
  stream=null
  if(node)node.disconnect(analyser)
  node=null
  if(url){player.pause();player.removeAttribute('src');player.load();URL.revokeObjectURL(url);url=null}
- player.hidden=$('#stop').hidden=true;statusText.textContent='Standby';icon('source','source','Select audio');clearBands();motion(false)
+ player.hidden=$('#stop').hidden=true;statusText.textContent='Standby';icon('source','source','Select audio');clearBands();motion(false);drawDeck()
 }
-function motion(v){paused=v;icon('pause',v?'play':'pause');$('#pause').title=v?'Resume':'Pause'}
-on('pause',()=>{if(url){if(player.paused)player.play().catch(()=>tell('Unable to play file'));else player.pause()}else motion(!paused)})
+function motion(v){paused=v;icon('pause',v?'play':'pause');$('#pause').title=v?'Resume':'Pause';if(url)drawDeck()}
+on('pause',()=>{if(url){if(player.paused)player.play().catch(e=>{if(e.name!=='AbortError')tell('Unable to play file')});else player.pause()}else motion(!paused)})
 player.onplay=()=>motion(false);player.onpause=()=>{if(url&&player.paused)motion(true)}
-function connect(src,title){node=src;node.connect(analyser);statusText.textContent=title;$('#stop').hidden=false;icon('source','source','Audio source');panel()}
+function connect(src,title){node=src;node.connect(analyser);statusText.textContent=title;$('#stop').hidden=false;icon('source','source','Audio source');panel();drawDeck()}
 on('stop',()=>{disconnect();panel()})
 async function capture(tab){
  if(tab && !navigator.mediaDevices?.getDisplayMedia)return tell('Open Pulse in desktop Edge or Chrome to share music with your earbuds connected.')
@@ -96,13 +123,49 @@ async function capture(tab){
  }catch(e){tell(e.name==='NotAllowedError'?'Audio access cancelled or denied.':'Audio input unavailable. Try Edge or Chrome, or open a file.')}
 }
 on('mic',()=>capture(false));on('share',()=>capture(true));on('file',()=>$('#pick').click())
-async function loadFile(f){
- if(!f)return
- init();disconnect();url=URL.createObjectURL(f);player.src=url;player.hidden=false;connect(media,f.name)
- try{await player.play()}catch(e){if(e.name!=='AbortError'){disconnect();tell('Cannot play this file. Try MP3 or WAV.')}}
+let queue=[],cursor=0
+icons.before=icons.after='M6 5v14M18 5L8 12l10 7Z'
+icon('before');icon('after');icon('openQueue','file','Choose songs')
+on('openQueue',()=>$('#pick').click())
+function drawDeck(){
+ const active=!!url, f=queue[cursor]
+ $('#deck').classList.toggle('active',active||!!stream)
+ $('#transport').hidden=!active
+ $('#openQueue').hidden=active||!!stream
+ $('#position').textContent=active?(player.paused?'Paused':'Playing')+' · '+(cursor+1)+' / '+queue.length:stream?'Live input':'Now playing'
+ let title=active?f.name.replace(/\.[^.]+$/,''):stream?statusText.textContent:''
+ $('#song').textContent=title
+ $('#song').title=title
+ if(active){
+  $('#before').disabled=$('#after').disabled=queue.length<2
+  icon('toggle',player.paused?'play':'pause')
+  $('#toggle').title=player.paused?'Play':'Pause'
+  if('mediaSession' in navigator && window.MediaMetadata) navigator.mediaSession.metadata=new MediaMetadata({title})
+ }else if('mediaSession' in navigator)navigator.mediaSession.metadata=null
 }
-$('#pick').onchange=e=>{loadFile(e.target.files[0]);e.target.value=''}
-window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();loadFile(e.dataTransfer.files[0])}
+async function playAt(index){
+ if(!queue.length)return
+ cursor=(index+queue.length)%queue.length
+ if(url)URL.revokeObjectURL(url)
+ const current=url=URL.createObjectURL(queue[cursor])
+ player.src=current;player.hidden=false
+ if(node!==media)connect(media,'Local audio')
+ drawDeck()
+ try{await player.play()}catch(e){
+  if(url===current&&e.name!=='AbortError'){motion(true);tell('Unable to play this track. Try another song.')}
+ }
+}
+function openSongs(files){
+ const songs=Array.from(files).filter(f=>f.type.startsWith('audio/')||/\.(mp3|wav|ogg|opus|aac|flac|m4a|webm)$/i.test(f.name))
+ if(!songs.length)return tell('Choose one or more audio files.')
+ init();disconnect();queue=songs;playAt(0)
+}
+on('toggle',()=>$('#pause').click())
+on('before',()=>playAt(cursor-1));on('after',()=>playAt(cursor+1))
+player.onended=()=>{if(url&&cursor+1<queue.length)playAt(cursor+1);else if(url)motion(true)}
+$('#pick').onchange=e=>{if(e.target.files.length)openSongs(e.target.files);e.target.value=''}
+window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();openSongs(e.dataTransfer.files)}
+drawDeck()
 </script>
 <script>
 const canvas=$('canvas'),g=canvas.getContext('2d'),{sin,cos,PI,random}=Math
@@ -199,6 +262,7 @@ if(!navigator.mediaDevices?.getUserMedia)$('#mic').hidden=true
 if(!document.fullscreenEnabled)$('#full').hidden=true
 if(location.protocol==='https:' && location.hostname!=='pulse.invalid' && 'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
 </script></html>
+
 
 
 
